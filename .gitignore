@@ -1,0 +1,14 @@
+.env
+.cc-safety-net/
+__pycache__/
+*.pyc
+.venv/
+node_modules/
+web/dist/
+data/
+.pytest_cache/
+*.egg-info/
+config/.env
+.pytest-tmp/
+.uv-cache/
+pytest-cache-files-*/

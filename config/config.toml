@@ -1,0 +1,49 @@
+# AI 热点监控工具 · 非敏感配置（密钥一律走环境变量 / .env）
+
+[server]
+host = "127.0.0.1"
+port = 8010
+
+[scan]
+enabled = true          # 总开关：false 则不排程自动扫描
+interval_hours = 48     # 自动更新周期
+run_on_startup = false  # 启动是否立即跑一轮
+
+[sources]
+# 2026-11 实测：google_news(超时)、arxiv(超时) 在当前网络不可达，默认关闭；网络恢复后改 true 即可启用
+google_news = false
+hackernews = true
+github = true
+arxiv = false
+
+[ai]
+engine = "ai"           # ai | rule（审核引擎）
+few_shot = true         # AI 版是否带 few_shot 样例
+fallback = "rule"       # AI 失败时的降级引擎
+request_timeout = 90    # 秒
+base_url = "https://api.deepseek.com/v1"   # 可被环境变量 AI_BASE_URL 覆盖
+model = "deepseek-chat"                    # 可被环境变量 AI_MODEL 覆盖
+
+[weights]
+relevance = 0.30
+novelty = 0.25
+value = 0.25
+timeliness = 0.10
+credibility = 0.10
+
+[thresholds]
+push_min = 7.0
+review_min = 4.0
+notify_novelty_min = 7      # 邮件通知：novelty >= 此值
+notify_timeliness_min = 6   # 邮件通知：timeliness >= 此值
+
+[notify]
+enabled = false          # 真实发送总开关（dry_run 时不发送）
+dry_run = true           # true 只打印邮件全文，不连接 SMTP
+smtp_host = "smtp.example.com"
+smtp_port = 465
+smtp_from = ""
+mail_to = []
+
+[keywords]
+initial = ["大模型", "AI Agent"]
