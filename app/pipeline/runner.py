@@ -139,13 +139,20 @@ def run_pipeline(trigger: str = "cli", settings: Settings | None = None, storage
     th = settings.thresholds()
     counts = {"push": 0, "review": 0, "drop": 0, "failed": 0, "dead": 0}
 
-    for it in kept:
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    counts_lock = threading.Lock()
+    audit_workers = int(settings.get("ai.audit_workers", 2) or 2)
+
+    def audit_one(it) -> None:
         content, fstatus = fetched.get(it.url, ("", "failed"))
         if fstatus == "dead":
             # 死链：直接丢弃，不审核不入库（省 token）
-            counts["dead"] += 1
+            with counts_lock:
+                counts["dead"] += 1
             logger.log(step="audit.skipped", run_id=run_id, title=it.title[:60], reason="dead_link")
-            continue
+            return
         if fstatus == "failed":
             if it.summary:
                 content, fstatus = it.summary, "summary_only"
@@ -167,19 +174,23 @@ def run_pipeline(trigger: str = "cli", settings: Settings | None = None, storage
                 meta = dict(it.source_meta)
                 audit_item = it
             if engine == "ai":
-                try:
-                    res = ai.audit(audit_item, content, layer=layers.get(audit_item.keyword))
-                except Exception as exc:  # noqa: BLE001 AI 失败降级规则版
-                    if settings.get("ai.fallback", "rule") == "rule":
-                        logger.log(step="audit.fallback", run_id=run_id, title=it.title[:60], error=str(exc))
-                        res = rule.audit(audit_item, content)
-                        res.auditor = "ai→rule"
-                    else:
-                        raise
+                res = None
+                for attempt in range(3):
+                    try:
+                        res = ai.audit(audit_item, content, layer=layers.get(audit_item.keyword))
+                        break
+                    except Exception as exc:  # noqa: BLE001 AI 失败：退避重试，最终降级规则版
+                        if settings.get("ai.fallback", "rule") != "rule":
+                            raise
+                        if attempt == 2:
+                            logger.log(step="audit.fallback", run_id=run_id, title=it.title[:60], error=str(exc))
+                            res = rule.audit(audit_item, content)
+                            res.auditor = "ai→rule"
+                        else:
+                            time.sleep(1.0 * (attempt + 1))
             else:
                 res = rule.audit(audit_item, content)
             total, verdict = compute(res.scores, weights, th.get("push_min", 7.0), th.get("review_min", 4.0))
-            counts[verdict] += 1
             item = AuditedItem(
                 item_id=item_id_of(it.keyword, it.url),
                 run_id=run_id, keyword=it.keyword, source=it.source, title=t_title,
@@ -191,11 +202,19 @@ def run_pipeline(trigger: str = "cli", settings: Settings | None = None, storage
                 audit_ms=res.audit_ms, created_at=now_iso(), source_meta=meta,
             )
             storage.insert_item(item)
+            with counts_lock:
+                counts[verdict] += 1
             logger.log(step="audit", run_id=run_id, item_id=item.item_id, verdict=verdict,
-                       total=total, title=it.title[:60], auditor=res.auditor)
+                       total=total, title=it.title[:60], auditor=res.auditor,
+                       entry_reason=meta.get("entry_reason", ""))
         except Exception as exc:  # noqa: BLE001
-            counts["failed"] += 1
+            with counts_lock:
+                counts["failed"] += 1
             logger.log(step="audit.error", run_id=run_id, title=it.title[:60], error=str(exc))
+
+    with ThreadPoolExecutor(max_workers=audit_workers) as pool:
+        list(pool.map(audit_one, kept))
+    logger.log(step="audit.concurrent", run_id=run_id, workers=audit_workers, total=len(kept))
 
     total_ms = round((time.perf_counter() - t0) * 1000)
     # M6 邮件通知：只对重要热点（push 且 novelty/timeliness 达阈值），默认 dry-run

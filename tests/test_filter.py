@@ -74,6 +74,30 @@ def test_governance_not_applied_to_normal_keywords() -> None:
     assert should_include("OpenAI 发布安全治理白皮书", "", norm, WORDS)  # OpenAI A 层
 
 
+def test_gov_mode_ab_not_alone() -> None:
+    # 治理模式下 A/B 单独不放行（避免泛 AI 新闻混入治理监控）
+    gov = ["AI治理"]
+    assert not should_include("OpenAI 发布新模型", "", gov, WORDS)
+    assert not should_include("GitHub 新工具上线", "", gov, WORDS)
+    assert not should_include("英伟达发布新显卡", "", gov, WORDS)
+    # E1 安全内容可以进
+    assert should_include("OpenAI 发布越狱防御研究", "", gov, WORDS)
+    # 治理重大事件可以进（E2 治理词 + T123 信号词）
+    assert should_include("OpenAI 因未备案被处罚", "", gov, WORDS)
+
+
+def test_match_reason() -> None:
+    from app.sources.filter import match_reason
+
+    norm = ["大模型"]
+    assert match_reason("大模型新版本发布", "", norm, WORDS) == "keyword"
+    assert match_reason("OpenAI 发布新模型", "", norm, WORDS) == "A"
+    assert match_reason("量子计算突破", "", norm, WORDS) == ""
+    gov = ["AI治理"]
+    assert match_reason("模型越狱漏洞", "", gov, WORDS) == "E1"
+    assert match_reason("欧盟AI法案正式生效", "", gov, WORDS) == "E2+T123"
+
+
 def test_T4_sentiment_filtered() -> None:
     # 治理模式下：仅自律/共识类（无重大信号）→ 过滤
     gov = ["AI治理"]

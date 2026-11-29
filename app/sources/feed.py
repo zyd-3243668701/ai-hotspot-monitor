@@ -12,7 +12,7 @@ import feedparser
 
 from app.models import RawItem
 from app.sources.base import Source
-from app.sources.filter import load_words, match_keyword, should_include
+from app.sources.filter import load_words, match_keyword, match_reason
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
 _TAG_RE = re.compile(r"<[^>]+>")
@@ -52,7 +52,8 @@ class FeedSource(Source):
             url = entry.get("link", "")
             if not title or not url:
                 continue
-            if not should_include(title, summary, keywords, words):
+            reason = match_reason(title, summary, keywords, words)
+            if not reason:
                 continue
             published = ""
             if entry.get("published_parsed"):
@@ -67,7 +68,7 @@ class FeedSource(Source):
                 summary=summary[:500],
                 url=url,
                 published_at=published,
-                source_meta={"lang": self.lang, "feed": self.url},
+                source_meta={"lang": self.lang, "feed": self.url, "entry_reason": reason},
             ))
             if len(out) >= limit:
                 break

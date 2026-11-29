@@ -12,7 +12,7 @@ from urllib.parse import urljoin
 
 from app.models import RawItem
 from app.sources.base import Source
-from app.sources.filter import load_words, match_keyword, should_include
+from app.sources.filter import load_words, match_keyword, match_reason
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
 _TAG_RE = re.compile(r"<[^>]+>")
@@ -90,7 +90,8 @@ class HtmlSiteSource(Source):
             title = _SPACE_RE.sub(" ", title).strip()
             if len(title) < self.min_title_len:
                 continue
-            if not should_include(title, "", keywords, words):
+            reason = match_reason(title, "", keywords, words)
+            if not reason:
                 continue
             url = urljoin(self.url, href)
             if url in seen:
@@ -110,7 +111,7 @@ class HtmlSiteSource(Source):
                 summary="",
                 url=url,
                 published_at=published,
-                source_meta={"lang": self.lang, "site": self.url},
+                source_meta={"lang": self.lang, "site": self.url, "entry_reason": reason},
             ))
             if len(out) >= limit * 2:
                 break
