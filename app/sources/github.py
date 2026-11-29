@@ -20,10 +20,12 @@ class GitHubSource(Source):
     name = "github"
     display_name = "GitHub Search"
 
-    def __init__(self, timeout: int = 15) -> None:
+    def __init__(self, timeout: int = 15, limit: int = 20) -> None:
         self.timeout = timeout
+        self.limit = limit
 
     def search(self, keyword: str, limit: int = 20) -> list[RawItem]:
+        limit = limit or self.limit
         query = urllib.parse.urlencode({
             "q": keyword,
             "sort": "updated",

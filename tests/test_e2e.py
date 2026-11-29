@@ -14,6 +14,7 @@ from app.storage import Storage
 class FakeSource:
     name = "fake"
     display_name = "Fake"
+    kind = "search"
 
     def search(self, keyword: str, limit: int = 20) -> list[RawItem]:
         return [
@@ -29,6 +30,7 @@ class FakeSource:
 class FailingSource:
     name = "broken"
     display_name = "Broken"
+    kind = "search"
 
     def search(self, keyword: str, limit: int = 20) -> list[RawItem]:
         raise ConnectionError("模拟源不可用")

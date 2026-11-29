@@ -44,20 +44,31 @@ def run_pipeline(trigger: str = "cli", settings: Settings | None = None, storage
 
     source_list = sources if sources is not None else build_sources(settings)
     raw_items: list[RawItem] = []
-    for kw in keywords:
-        for src in source_list:
+    for src in source_list:
+        if src.kind == "stream":
+            # stream 源：拉全量 + 词表过滤（一次覆盖全部关键词）
             try:
-                items = src.search(kw)
-                logger.log(step="source.search", run_id=run_id, keyword=kw, source=src.name, ok=True, count=len(items))
+                items = src.fetch_stream(keywords, limit=settings.get("feeds.max_per_feed", 10) or 10)
+                logger.log(step="source.stream", run_id=run_id, source=src.name, ok=True, count=len(items))
                 raw_items.extend(items)
             except Exception as exc:  # noqa: BLE001 单源失败不中断
-                logger.log(step="source.search", run_id=run_id, keyword=kw, source=src.name, ok=False, error=str(exc))
+                logger.log(step="source.stream", run_id=run_id, source=src.name, ok=False, error=str(exc))
+        else:
+            for kw in keywords:
+                try:
+                    items = src.search(kw)
+                    logger.log(step="source.search", run_id=run_id, keyword=kw, source=src.name, ok=True, count=len(items))
+                    raw_items.extend(items)
+                except Exception as exc:  # noqa: BLE001 单源失败不中断
+                    logger.log(step="source.search", run_id=run_id, keyword=kw, source=src.name, ok=False, error=str(exc))
 
-    # 去重（按关键词分组，保留首个）
+    # 去重（按关键词分组，保留首个；keyword 为空的 stream 条目归入独立组，避免被丢弃）
     kept: list[RawItem] = []
     dedup_map: dict[str, str] = {}
-    for kw in keywords:
-        kw_items = [it for it in raw_items if it.keyword == kw]
+    groups: dict[str, list[RawItem]] = {}
+    for it in raw_items:
+        groups.setdefault(it.keyword or "\u0000common", []).append(it)
+    for kw, kw_items in groups.items():
         k, d = dedup(kw_items, title_threshold=settings.get("dedup.title_threshold", 0.85) or 0.85)
         kept.extend(k)
         dedup_map.update(d)

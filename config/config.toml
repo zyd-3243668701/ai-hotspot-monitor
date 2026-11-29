@@ -10,11 +10,148 @@ interval_hours = 48     # 自动更新周期
 run_on_startup = false  # 启动是否立即跑一轮
 
 [sources]
-# 2026-11 实测：google_news(超时)、arxiv(超时) 在当前网络不可达，默认关闭；网络恢复后改 true 即可启用
+# 2026-11 实测：google_news(超时)、arxiv(超时) 当前网络不可达；网络恢复后改 true 即可
 google_news = false
 hackernews = true
 github = true
-arxiv = false
+bilibili = true         # B站视频搜索 API（免费无 key）
+juejin = true           # 掘金搜索 API（免费无 key）
+github_limit = 8        # GitHub 时效性弱（updated_at≠新闻时间），单关键词限量
+feeds = true            # RSS 新闻源（量子位/IT之家/爱范儿/TechCrunch/Verge/FLI/AlignmentForum）
+models = true           # 模型发布信号（hf-mirror / OpenRouter）
+htmlsites = true        # HTML 站点（网信办/安全内参/METR/Apollo/Redwood/CAIS/AISI/EU/NIST/斯坦福HAI）
+
+[feeds]
+limit_per_feed = 30
+max_per_feed = 10
+
+[[feeds.items]]
+name = "qbitai"
+display_name = "量子位"
+url = "https://www.qbitai.com/feed"
+lang = "zh"
+enabled = true
+
+[[feeds.items]]
+name = "ithome"
+display_name = "IT之家"
+url = "https://www.ithome.com/rss/"
+lang = "zh"
+enabled = true
+
+[[feeds.items]]
+name = "ifanr"
+display_name = "爱范儿"
+url = "https://www.ifanr.com/feed"
+lang = "zh"
+enabled = true
+
+[[feeds.items]]
+name = "techcrunch-ai"
+display_name = "TechCrunch AI"
+url = "https://techcrunch.com/category/artificial-intelligence/feed/"
+lang = "en"
+enabled = true
+
+[[feeds.items]]
+name = "theverge-ai"
+display_name = "The Verge AI"
+url = "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml"
+lang = "en"
+enabled = true
+
+[[feeds.items]]
+name = "fli"
+display_name = "Future of Life Institute"
+url = "https://futureoflife.org/feed/"
+lang = "en"
+enabled = true
+
+[[feeds.items]]
+name = "alignment-forum"
+display_name = "Alignment Forum"
+url = "https://www.alignmentforum.org/feed.xml"
+lang = "en"
+enabled = true
+
+[models]
+limit = 10
+hf_mirror = true
+openrouter = true
+
+[htmlsites]
+limit_per_site = 40
+max_per_site = 8
+
+[[htmlsites.items]]
+name = "cac"
+display_name = "网信办"
+url = "https://www.cac.gov.cn/"
+lang = "zh"
+enabled = true
+
+[[htmlsites.items]]
+name = "secrss"
+display_name = "安全内参"
+url = "https://www.secrss.com/"
+lang = "zh"
+enabled = true
+
+[[htmlsites.items]]
+name = "metr"
+display_name = "METR"
+url = "https://metr.org/blog/"
+lang = "en"
+enabled = true
+
+[[htmlsites.items]]
+name = "apollo"
+display_name = "Apollo Research"
+url = "https://www.apolloresearch.ai/blog"
+lang = "en"
+enabled = true
+
+[[htmlsites.items]]
+name = "redwood"
+display_name = "Redwood Research"
+url = "https://www.redwoodresearch.org/"
+lang = "en"
+enabled = true
+
+[[htmlsites.items]]
+name = "cais"
+display_name = "CAIS Newsletter"
+url = "https://www.safe.ai/newsletter"
+lang = "en"
+enabled = true
+
+[[htmlsites.items]]
+name = "aisi"
+display_name = "AI Safety Institute (UK)"
+url = "https://www.aisi.gov.uk/research"
+lang = "en"
+enabled = true
+
+[[htmlsites.items]]
+name = "eu-ai-act"
+display_name = "EU AI Act Tracker"
+url = "https://artificialintelligenceact.eu/"
+lang = "en"
+enabled = true
+
+[[htmlsites.items]]
+name = "nist-ai"
+display_name = "NIST AI"
+url = "https://www.nist.gov/artificial-intelligence"
+lang = "en"
+enabled = true
+
+[[htmlsites.items]]
+name = "stanford-hai"
+display_name = "Stanford HAI"
+url = "https://hai.stanford.edu/news"
+lang = "en"
+enabled = true
 
 [ai]
 engine = "ai"           # ai | rule（审核引擎）

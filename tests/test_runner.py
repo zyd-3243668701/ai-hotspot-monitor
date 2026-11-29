@@ -11,6 +11,7 @@ from app.storage import Storage
 class FakeSource:
     name = "fake"
     display_name = "Fake"
+    kind = "search"
 
     def search(self, keyword: str, limit: int = 20) -> list[RawItem]:
         return [
