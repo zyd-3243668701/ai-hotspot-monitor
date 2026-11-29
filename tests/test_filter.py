@@ -35,19 +35,36 @@ def test_E1_safety_hit_direct() -> None:
 
 
 def test_E2_governance_needs_signal() -> None:
-    # 治理词 但无重大信号 → 不展示
-    assert not _inc("AI治理趋势分析")           # "治理" E2，无 T123
-    assert not _inc("网信办召开行业座谈会")      # 网信办 E2，无 T123
-    # 治理词 + 重大信号 → 展示
-    assert _inc("网信办发布生成式AI服务管理办法")  # 发布 T123
-    assert _inc("欧盟AI法案正式生效")            # 生效 T123
-    assert _inc("某公司因未备案被处罚")           # 处罚 T123
+    # 治理模式下（关键词含 AI治理）：治理词无重大信号 → 不展示；有信号 → 展示
+    gov = ["AI治理"]
+    assert not should_include("AI治理趋势分析", "", gov, WORDS)          # 无 T123
+    assert not should_include("网信办召开行业座谈会", "", gov, WORDS)      # 无 T123
+    assert should_include("网信办发布生成式AI服务管理办法", "", gov, WORDS)  # 发布 T123
+    assert should_include("欧盟AI法案正式生效", "", gov, WORDS)            # 生效 T123
+    assert should_include("某公司因未备案被处罚", "", gov, WORDS)           # 处罚 T123
+
+
+def test_E1_safety_hit_in_governance_mode() -> None:
+    # 治理模式下 E1 安全词仍命中即进（AI 安全不用重大）
+    gov = ["AI治理"]
+    assert should_include("模型越狱漏洞被公开利用", "", gov, WORDS)  # 越狱 E1
+    assert should_include("超级对齐新方法论文", "", gov, WORDS)       # 对齐 E1
+
+
+def test_governance_not_applied_to_normal_keywords() -> None:
+    # 普通关键词（大模型）：治理词不触发专门筛选（既不设门也不额外放行）
+    norm = ["大模型"]
+    assert not should_include("AI治理趋势分析", "", norm, WORDS)
+    # 但治理内容若命中 A/B/关键词 仍正常进入
+    assert not should_include("欧盟AI法案正式生效", "", norm, WORDS)  # 无 A/B/关键词命中
+    assert should_include("OpenAI 发布安全治理白皮书", "", norm, WORDS)  # OpenAI A 层
 
 
 def test_T4_sentiment_filtered() -> None:
-    # 仅自律/共识类（无重大信号）→ 过滤
-    assert not _inc("多家企业签署AI自律公约")
-    assert not _inc("行业峰会发布倡议")
+    # 治理模式下：仅自律/共识类（无重大信号）→ 过滤
+    gov = ["AI治理"]
+    assert not should_include("多家企业签署AI自律公约", "", gov, WORDS)
+    assert not should_include("行业峰会发布倡议", "", gov, WORDS)
 
 
 def test_english_boundary() -> None:

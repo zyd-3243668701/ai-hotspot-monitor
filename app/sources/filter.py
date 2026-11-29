@@ -21,9 +21,11 @@ WORDS_FILE = BASE_DIR / "config" / "filter_words.toml"
 # 需要词边界保护的超短英文词（子串匹配易误伤）
 _BOUNDARY_WORDS = {"ai"}
 
-_HIT_GROUPS = ("A", "B", "E1")          # 命中即进
-_GOV_GROUP = "E2"                        # 需配 T123
+_HIT_GROUPS = ("A", "B", "E1")          # 命中即进（两种模式都生效）
+_GOV_GROUP = "E2"                        # 治理词：仅治理模式下需配 T123
 _SIGNAL_GROUP = "T123"
+# 治理模式触发词：监控关键词含这些词时才启用治理重大信号分级
+GOVERNANCE_KEYWORDS = ("ai安全", "ai治理", "人工智能安全", "人工智能治理")
 
 
 @lru_cache(maxsize=1)
@@ -49,21 +51,45 @@ def text_hits_any(text: str, words: list[str]) -> bool:
     return any(_word_hit(text, w) for w in words)
 
 
-def should_include(title: str, summary: str, keywords: list[str], words: dict) -> bool:
-    """决定一条流式内容是否进入管道。"""
-    text = (title + " " + summary).lower()
-    # 1) 命中任一监控关键词
+def governance_mode(keywords: list[str]) -> bool:
+    """监控关键词含「AI安全/AI治理」等治理类词时，启用治理重大信号分级。"""
     for kw in keywords:
-        if kw and kw.lower() in text:
+        if kw and kw.lower().replace(" ", "") in GOVERNANCE_KEYWORDS:
             return True
-    # 2) A/B/E1 命中即进
+    return False
+
+
+def _signal_hit(text: str, words: dict) -> bool:
+    """治理重大信号：E2 治理词 与 T123 信号词共现。"""
+    if words.get(_GOV_GROUP) and words.get(_SIGNAL_GROUP):
+        return text_hits_any(text, words[_GOV_GROUP]) and text_hits_any(text, words[_SIGNAL_GROUP])
+    return False
+
+
+def should_include(title: str, summary: str, keywords: list[str], words: dict) -> bool:
+    """决定一条流式内容是否进入管道。
+
+    两种模式：
+    - 普通模式（关键词不含 AI安全/AI治理）：A/B/E1 + 关键词命中即进；治理词不触发
+    - 治理模式（关键词含 AI安全/AI治理）：
+      * E1 AI 安全命中即进（安全不设重大门）
+      * 治理内容（含命中「AI治理」关键词本身）必须与 T123 重大信号共现才进（重大才展示）
+    """
+    text = (title + " " + summary).lower()
+    # 1) A/B/E1 命中即进（两种模式都生效；E1 安全在治理模式下也直接进）
     for g in _HIT_GROUPS:
         if words.get(g) and text_hits_any(text, words[g]):
             return True
-    # 3) E2 治理 + T123 重大信号共现
-    if words.get(_GOV_GROUP) and words.get(_SIGNAL_GROUP):
-        if text_hits_any(text, words[_GOV_GROUP]) and text_hits_any(text, words[_SIGNAL_GROUP]):
-            return True
+    # 2) 关键词命中
+    kw_hit = any(kw and kw.lower() in text for kw in keywords)
+    if kw_hit:
+        if governance_mode(keywords):
+            # 治理模式下关键词命中也要过重大信号门（「AI治理」太泛）
+            return _signal_hit(text, words)
+        return True
+    # 3) 治理模式：非关键词命中的治理内容也要过重大信号门
+    if governance_mode(keywords):
+        return _signal_hit(text, words)
     return False
 
 
