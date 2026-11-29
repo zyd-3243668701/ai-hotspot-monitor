@@ -107,6 +107,7 @@ class AuditedItem:
     completion_tokens: int
     audit_ms: int
     created_at: str
+    source_meta: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return asdict(self)

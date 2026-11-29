@@ -14,10 +14,19 @@ import trafilatura
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (ai-hotspot-monitor)"
 
 
+class DeadLinkError(Exception):
+    """链接已失效（404/410/403），应直接丢弃不审核。"""
+
+
 def fetch_url_html(url: str, timeout: int = 10) -> str:
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read().decode("utf-8", "replace")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        if exc.code in (404, 410, 403):
+            raise DeadLinkError(f"HTTP {exc.code}") from exc
+        raise
 
 
 def extract_text(html: str) -> str:
@@ -35,6 +44,8 @@ def fetch_one(url: str, timeout: int = 10, retries: int = 2) -> str:
             if text:
                 return text
             last = ValueError("正文为空")
+        except DeadLinkError:
+            raise  # 死链不重试
         except Exception as exc:  # noqa: BLE001 网络/解析异常统一重试
             last = exc
         time.sleep(0.5 * (attempt + 1))
@@ -54,6 +65,8 @@ def fetch_many(
         try:
             text = fetch_one(item.url, timeout, retries)
             return item.url, (text, "ok")
+        except DeadLinkError:
+            return item.url, ("", "dead")
         except Exception:  # noqa: BLE001
             return item.url, ("", "failed")
 

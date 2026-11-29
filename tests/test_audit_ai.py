@@ -41,3 +41,13 @@ def test_ai_payload_truncates_long_content() -> None:
     payload = _ai_payload(item, "长" * 5000)
     assert len(payload["content"]) <= 2500
     assert payload["title"] == "t"
+
+
+def test_ai_payload_includes_meta() -> None:
+    from app.pipeline.audit.ai import _ai_payload
+
+    item = RawItem(keyword="k", source="github", title="t", summary="s", url="u", published_at="",
+                   source_meta={"stars": 42, "forks": 3})
+    payload = _ai_payload(item, "s")
+    assert payload["meta"]["stars"] == 42
+    assert payload["meta"]["forks"] == 3

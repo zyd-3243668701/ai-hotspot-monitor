@@ -24,6 +24,23 @@ _NAV_WORDS = {
     "©", "Copyright", "ICP", "友情链接", "网站地图", "设为首页", "加入收藏",
 }
 _STRIP_WORDS = {"首页", "评论", "阅读", "分享", "点赞", "标签", "作者", "来源"}
+_DATE_RES = [
+    re.compile(r"(20\d{2})[-/.年](\d{1,2})[-/.月](\d{1,2})日?"),
+    re.compile(r"(\d{1,2})[-/](\d{1,2})[-/](20\d{2})"),
+]
+
+
+def _extract_date(text: str) -> str:
+    """从文本提取日期，规范为 YYYY-MM-DD；找不到返回空串。"""
+    for rx in _DATE_RES:
+        m = rx.search(text or "")
+        if m:
+            y, mo, d = m.groups()
+            try:
+                return f"{int(y):04d}-{int(mo):02d}-{int(d):02d}"
+            except ValueError:
+                continue
+    return ""
 
 
 def _clean_anchor(raw: str) -> str:
@@ -84,6 +101,8 @@ class HtmlSiteSource(Source):
                 m = self.date_regex.search(title + " " + anchor_raw)
                 if m:
                     published = m.group(0)
+            else:
+                published = _extract_date(title + " " + anchor_raw)
             out.append(RawItem(
                 keyword=match_keyword(title, "", keywords),
                 source=self.name,

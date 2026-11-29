@@ -175,6 +175,38 @@ def cmd_audit_batch(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_cleanup(args: argparse.Namespace) -> int:
+    """清理指定轮次数据（演示/验证轮、旧数据），让列表回到真实结果。"""
+    from app.logger import logger
+    from app.storage import Storage
+
+    st = Storage()
+    if args.run:
+        runs = [r.strip() for r in args.run.split(",") if r.strip()]
+    elif args.keep:
+        all_runs = [r["run_id"] for r in st.list_runs(500)]
+        runs = all_runs[int(args.keep):]
+    else:
+        print("需要 --run <id1,id2> 或 --keep <N>", file=sys.stderr)
+        st.close()
+        return 1
+    if not runs:
+        print("没有要清理的轮次")
+        st.close()
+        return 0
+    deleted = 0
+    with st._lock:
+        for rid in runs:
+            cur = st._conn.execute("DELETE FROM items WHERE run_id=?", (rid,))
+            deleted += cur.rowcount
+            st._conn.execute("DELETE FROM runs WHERE run_id=?", (rid,))
+        st._conn.commit()
+    logger.log(step="cleanup", runs=runs, items_deleted=deleted)
+    print(f"已清理 {len(runs)} 个轮次，删除 {deleted} 条记录")
+    st.close()
+    return 0
+
+
 def cmd_compare(args: argparse.Namespace) -> int:
     """对比两份审核结果（换 prompt / 样例 / 引擎后，同批数据结论变化）。"""
     import json as _json
@@ -317,6 +349,9 @@ def main(argv: list[str] | None = None) -> int:
     p_cmp = sub.add_parser("compare", help="对比两份 audit-batch 结果（标准 4）")
     p_cmp.add_argument("a", help="结果 A（如 data/audit-rule.jsonl）")
     p_cmp.add_argument("b", help="结果 B（如 data/audit-ai.jsonl）")
+    p_clean = sub.add_parser("cleanup", help="清理指定轮次数据")
+    p_clean.add_argument("--run", default="", help="run_id（逗号分隔）")
+    p_clean.add_argument("--keep", type=int, default=0, help="只保留最近 N 轮")
 
     args = parser.parse_args(argv)
     handlers: dict[str, Callable[[argparse.Namespace], int]] = {
@@ -326,6 +361,7 @@ def main(argv: list[str] | None = None) -> int:
         "run": cmd_run,
         "why": cmd_why,
         "compare": cmd_compare,
+        "cleanup": cmd_cleanup,
     }
     return handlers[args.command](args)
 

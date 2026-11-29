@@ -17,6 +17,7 @@ github = true
 bilibili = true         # B站视频搜索 API（免费无 key）
 juejin = true           # 掘金搜索 API（免费无 key）
 github_limit = 8        # GitHub 时效性弱（updated_at≠新闻时间），单关键词限量
+github_min_stars = 5    # GitHub 只搜 stars>=5 的仓库（过滤 0 star 玩具项目）
 feeds = true            # RSS 新闻源（量子位/IT之家/爱范儿/TechCrunch/Verge/FLI/AlignmentForum）
 models = true           # 模型发布信号（hf-mirror / OpenRouter）
 htmlsites = true        # HTML 站点（网信办/安全内参/METR/Apollo/Redwood/CAIS/AISI/EU/NIST/斯坦福HAI）
@@ -78,6 +79,10 @@ enabled = true
 limit = 10
 hf_mirror = true
 openrouter = true
+
+[translate]
+enabled = true          # 英文条目审核前批量翻译为中文（失败回退原文）
+batch_size = 10
 
 [htmlsites]
 limit_per_site = 40

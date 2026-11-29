@@ -85,6 +85,29 @@ def run_pipeline(trigger: str = "cli", settings: Settings | None = None, storage
     degraded = sum(1 for _, st in fetched.values() if st == "failed")
     logger.log(step="fetch", run_id=run_id, total=len(kept), degraded=degraded)
 
+    # F 英文翻译（审核前，失败回退原文）
+    translations: dict[str, dict] = {}
+    if settings.get("translate.enabled", True):
+        en_items = [it for it in kept
+                    if (it.source_meta or {}).get("lang") == "en"
+                    and it.source not in ("hf-mirror", "openrouter")]
+        if en_items:
+            try:
+                from app.translate import translate_batch
+
+                entries = [{"url": it.url, "title": it.title, "summary": it.summary} for it in en_items]
+                batch_size = int(settings.get("translate.batch_size", 10) or 10)
+                for i in range(0, len(entries), batch_size):
+                    res = translate_batch(entries[i : i + batch_size],
+                                          base_url=settings.ai_base_url(),
+                                          api_key=settings.ai_api_key(),
+                                          model=settings.ai_model(),
+                                          timeout=int(settings.get("ai.request_timeout", 90) or 90))
+                    translations.update(res)
+                logger.log(step="translate", run_id=run_id, total=len(en_items), ok=len(translations))
+            except Exception as exc:  # noqa: BLE001 翻译失败不影响管道
+                logger.log(step="translate.error", run_id=run_id, error=str(exc))
+
     # 审核
     from app.pipeline.audit.ai import AIAuditor
     from app.pipeline.audit.rule import RuleAuditor
@@ -95,39 +118,58 @@ def run_pipeline(trigger: str = "cli", settings: Settings | None = None, storage
     rule = RuleAuditor()
     weights = settings.weights()
     th = settings.thresholds()
-    counts = {"push": 0, "review": 0, "drop": 0, "failed": 0}
+    counts = {"push": 0, "review": 0, "drop": 0, "failed": 0, "dead": 0}
 
     for it in kept:
         content, fstatus = fetched.get(it.url, ("", "failed"))
+        if fstatus == "dead":
+            # 死链：直接丢弃，不审核不入库（省 token）
+            counts["dead"] += 1
+            logger.log(step="audit.skipped", run_id=run_id, title=it.title[:60], reason="dead_link")
+            continue
         if fstatus == "failed":
             if it.summary:
                 content, fstatus = it.summary, "summary_only"
             else:
                 fstatus = "failed"
         try:
+            # 翻译版标题/摘要（回退原文）
+            zh = translations.get(it.url)
+            if zh:
+                t_title = zh.get("title_zh") or it.title
+                t_summary = zh.get("summary_zh") or it.summary
+                meta = {**it.source_meta, "original_title": it.title,
+                        "original_summary": it.summary, "translated": True}
+                audit_item = RawItem(keyword=it.keyword, source=it.source, title=t_title,
+                                     summary=t_summary, url=it.url, published_at=it.published_at,
+                                     source_meta=meta)
+            else:
+                t_title, t_summary = it.title, it.summary
+                meta = dict(it.source_meta)
+                audit_item = it
             if engine == "ai":
                 try:
-                    res = ai.audit(it, content)
+                    res = ai.audit(audit_item, content)
                 except Exception as exc:  # noqa: BLE001 AI 失败降级规则版
                     if settings.get("ai.fallback", "rule") == "rule":
                         logger.log(step="audit.fallback", run_id=run_id, title=it.title[:60], error=str(exc))
-                        res = rule.audit(it, content)
+                        res = rule.audit(audit_item, content)
                         res.auditor = "ai→rule"
                     else:
                         raise
             else:
-                res = rule.audit(it, content)
+                res = rule.audit(audit_item, content)
             total, verdict = compute(res.scores, weights, th.get("push_min", 7.0), th.get("review_min", 4.0))
             counts[verdict] += 1
             item = AuditedItem(
                 item_id=item_id_of(it.keyword, it.url),
-                run_id=run_id, keyword=it.keyword, source=it.source, title=it.title,
-                summary=it.summary, content=content, url=it.url, published_at=it.published_at,
+                run_id=run_id, keyword=it.keyword, source=it.source, title=t_title,
+                summary=t_summary, content=content, url=it.url, published_at=it.published_at,
                 fetched_at=now_iso(), fetch_status=fstatus, dedup_of=dedup_map.get(it.url),
                 scores=res.scores, weighted_total=total, verdict=verdict, reason=res.reason,
                 auditor=res.auditor, model=res.model,
                 prompt_tokens=res.prompt_tokens, completion_tokens=res.completion_tokens,
-                audit_ms=res.audit_ms, created_at=now_iso(),
+                audit_ms=res.audit_ms, created_at=now_iso(), source_meta=meta,
             )
             storage.insert_item(item)
             logger.log(step="audit", run_id=run_id, item_id=item.item_id, verdict=verdict,
@@ -153,5 +195,6 @@ def run_pipeline(trigger: str = "cli", settings: Settings | None = None, storage
                fetched=len(kept), degraded=degraded, **counts)
     return {
         "run_id": run_id, "total_ms": total_ms, "keywords": keywords,
-        "raw": len(raw_items), "kept": len(kept), "degraded": degraded, **counts,
+        "raw": len(raw_items), "kept": len(kept), "degraded": degraded,
+        "dead": counts.get("dead", 0), **counts,
     }

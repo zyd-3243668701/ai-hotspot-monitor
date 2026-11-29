@@ -45,3 +45,31 @@ def test_fetch_local_html(local_server: str) -> None:
 def test_fetch_unreachable_raises() -> None:
     with pytest.raises(Exception):
         fetch_one("http://127.0.0.1:9/not-there", timeout=2, retries=0)
+
+
+class _NotFoundHandler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:  # noqa: N802
+        body = b"not found"
+        self.send_response(404)
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args) -> None:  # noqa: N802
+        pass
+
+
+@pytest.fixture()
+def not_found_server():
+    server = HTTPServer(("127.0.0.1", 0), _NotFoundHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}/gone"
+    server.shutdown()
+
+
+def test_fetch_dead_link_raises_deadlink(not_found_server: str) -> None:
+    from app.pipeline.fetcher import DeadLinkError
+
+    with pytest.raises(DeadLinkError):
+        fetch_one(not_found_server, timeout=3, retries=2)

@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS items (
     prompt_tokens   INTEGER DEFAULT 0,
     completion_tokens INTEGER DEFAULT 0,
     audit_ms        INTEGER DEFAULT 0,
+    source_meta     TEXT,
     created_at      TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_items_verdict ON items(verdict);
@@ -86,6 +87,12 @@ class Storage:
         with self._lock:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.executescript(_SCHEMA)
+            # 兼容旧库：补充 source_meta 列
+            try:
+                self._conn.execute("ALTER TABLE items ADD COLUMN source_meta TEXT")
+                self._conn.commit()
+            except sqlite3.OperationalError:
+                pass
             self._conn.commit()
 
     # ---------- items ----------
@@ -97,14 +104,16 @@ class Storage:
                     item_id, run_id, keyword, source, title, summary, content, url,
                     published_at, fetched_at, fetch_status, dedup_of, scores,
                     weighted_total, verdict, reason, auditor, model,
-                    prompt_tokens, completion_tokens, audit_ms, created_at
-                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    prompt_tokens, completion_tokens, audit_ms, source_meta, created_at
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     row["item_id"], row["run_id"], row["keyword"], row["source"], row["title"],
                     row["summary"], row["content"], row["url"], row["published_at"], row["fetched_at"],
                     row["fetch_status"], row["dedup_of"], json.dumps(row["scores"], ensure_ascii=False),
                     row["weighted_total"], row["verdict"], row["reason"], row["auditor"], row["model"],
-                    row["prompt_tokens"], row["completion_tokens"], row["audit_ms"], row["created_at"],
+                    row["prompt_tokens"], row["completion_tokens"], row["audit_ms"],
+                    json.dumps(row.get("source_meta") or {}, ensure_ascii=False),
+                    row["created_at"],
                 ),
             )
             self._conn.commit()
@@ -123,6 +132,7 @@ class Storage:
                 return None
             data = dict(row)
         data["scores"] = json.loads(data.get("scores") or "{}")
+        data["source_meta"] = json.loads(data.get("source_meta") or "{}")
         return data
 
     def list_items(self, verdict: str | None = None, keyword: str | None = None,
@@ -147,6 +157,7 @@ class Storage:
         for row in rows:
             data = dict(row)
             data["scores"] = json.loads(data.get("scores") or "{}")
+            data["source_meta"] = json.loads(data.get("source_meta") or "{}")
             out.append(data)
         return out
 

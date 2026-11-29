@@ -39,6 +39,7 @@ def _payload(item: RawItem, content: str) -> dict:
         "content": content or item.summary,
         "source": item.source,
         "published": item.published_at,
+        "meta": item.source_meta or {},
     }
 
 
@@ -99,7 +100,21 @@ def score_timeliness(item: dict, now: datetime) -> tuple[int, str]:
 def score_credibility(item: dict) -> tuple[int, str]:
     key = item["source"].lower()
     score = SOURCE_SCORE.get(key, 5)
-    return score, f"信源「{item['source']}」"
+    detail = f"信源「{item['source']}」"
+    if key == "github":
+        stars = int(item.get("meta", {}).get("stars") or 0)
+        if stars >= 1000:
+            score = 9
+        elif stars >= 100:
+            score = 8
+        elif stars >= 10:
+            score = 7
+        elif stars >= 5:
+            score = 6
+        else:
+            score = 3  # 玩具项目/低热度
+        detail += f"，stars={stars}"
+    return score, detail
 
 
 def explain(scores: dict, verdict: str) -> str:

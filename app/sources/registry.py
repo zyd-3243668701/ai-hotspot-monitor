@@ -25,7 +25,8 @@ def build_sources(settings: Settings) -> list[Source]:
         out.append(HackerNewsSource(timeout=settings.get("sources.timeout", 15) or 15))
     if flags.get("github", True):
         out.append(GitHubSource(timeout=settings.get("sources.timeout", 15) or 15,
-                                limit=settings.get("sources.github_limit", 20) or 20))
+                                limit=settings.get("sources.github_limit", 8) or 8,
+                                min_stars=settings.get("sources.github_min_stars", 5) or 0))
     if flags.get("bilibili", True):
         out.append(BiliBiliSource(timeout=settings.get("sources.timeout", 15) or 15))
     if flags.get("juejin", True):

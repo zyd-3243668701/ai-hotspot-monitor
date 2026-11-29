@@ -35,6 +35,11 @@ SYSTEM_PROMPT = """你是一名技术内容评审员，负责给 AI 领域热点
 - 明星代言、娱乐八卦、纯标题党：relevance、novelty、value 都给低分
 - 厂商通稿，有数字但没有产品信息：value 低
 - 有具体数字、可立即使用（开源/文档/API/教程/修复）：给高分
+- meta 字段是热度指标（GitHub stars/forks、B站 play、掘金 view_count、HN points）：
+  * GitHub stars 小于 10 的个人/玩具项目，即使描述诱人，credibility 给 ≤4，value 给低分
+  * GitHub published_at/updated 只是仓库最近活跃时间，不是新闻发布时间，不要因此给 timeliness 高分
+  * 高播放量/浏览量的口水视频或营销内容，value 仍按内容本身判断
+- published_at 为空（时间未知）时 timeliness 给 4-6 中间分，不要给高分
 - 拿不准就如实给中间分，不要为了显得果断而硬给极端分
 
 只输出 JSON，不要任何其他文字：
@@ -88,12 +93,23 @@ def chat(messages: list[dict], base_url: str, api_key: str, model: str, timeout:
 
 def _ai_payload(item: RawItem, content: str) -> dict:
     body = (content or item.summary or "").strip()
+    meta = item.source_meta or {}
     return {
         "keyword": item.keyword,
         "title": item.title,
         "content": body[:2500],
         "source": item.source,
         "published_at": item.published_at,
+        "meta": {
+            "stars": meta.get("stars"),
+            "forks": meta.get("forks"),
+            "play": meta.get("play"),
+            "view_count": meta.get("view_count"),
+            "points": meta.get("points"),
+            "num_comments": meta.get("num_comments"),
+            "downloads": meta.get("downloads"),
+            "likes": meta.get("likes"),
+        },
     }
 
 
