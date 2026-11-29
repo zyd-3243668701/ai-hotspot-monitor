@@ -85,6 +85,26 @@ def run_pipeline(trigger: str = "cli", settings: Settings | None = None, storage
     degraded = sum(1 for _, st in fetched.values() if st == "failed")
     logger.log(step="fetch", run_id=run_id, total=len(kept), degraded=degraded)
 
+    # 关键词专属审核层（AI 生成，懒加载并缓存到 keywords 表）
+    engine = settings.get("ai.engine", "ai")
+    layers: dict[str, dict] = {}
+    if settings.get("audit_layer.enabled", True) and engine == "ai":
+        from app.audit_layer import generate_layer
+
+        for kw in keywords:
+            try:
+                layer = storage.get_keyword_layer(kw)
+                if not layer:
+                    layer = generate_layer(kw, base_url=settings.ai_base_url(),
+                                           api_key=settings.ai_api_key(),
+                                           model=settings.ai_model(),
+                                           timeout=int(settings.get("ai.request_timeout", 90) or 90))
+                    storage.set_keyword_layer(kw, layer)
+                    logger.log(step="audit_layer.generated", run_id=run_id, keyword=kw)
+                layers[kw] = layer
+            except Exception as exc:  # noqa: BLE001 生成失败用默认审核层
+                logger.log(step="audit_layer.error", run_id=run_id, keyword=kw, error=str(exc))
+
     # F 英文翻译（审核前，失败回退原文）
     translations: dict[str, dict] = {}
     if settings.get("translate.enabled", True):
@@ -112,7 +132,6 @@ def run_pipeline(trigger: str = "cli", settings: Settings | None = None, storage
     from app.pipeline.audit.ai import AIAuditor
     from app.pipeline.audit.rule import RuleAuditor
 
-    engine = settings.get("ai.engine", "ai")
     ai = AIAuditor(settings, few_shot=settings.get("ai.few_shot", True),
                    timeout=settings.get("ai.request_timeout", 90) or 90)
     rule = RuleAuditor()
@@ -149,7 +168,7 @@ def run_pipeline(trigger: str = "cli", settings: Settings | None = None, storage
                 audit_item = it
             if engine == "ai":
                 try:
-                    res = ai.audit(audit_item, content)
+                    res = ai.audit(audit_item, content, layer=layers.get(audit_item.keyword))
                 except Exception as exc:  # noqa: BLE001 AI 失败降级规则版
                     if settings.get("ai.fallback", "rule") == "rule":
                         logger.log(step="audit.fallback", run_id=run_id, title=it.title[:60], error=str(exc))

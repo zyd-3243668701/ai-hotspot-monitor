@@ -21,10 +21,11 @@ WORDS_FILE = BASE_DIR / "config" / "filter_words.toml"
 # 需要词边界保护的超短英文词（子串匹配易误伤）
 _BOUNDARY_WORDS = {"ai"}
 
-_HIT_GROUPS = ("A", "B", "E1")          # 命中即进（两种模式都生效）
+_HIT_GROUPS = ("A", "B")                # 普通模式命中即进（AI 热点收集默认启用）
+_GOV_GROUPS = ("A", "B", "E1")          # 治理模式额外启用 E1（AI 安全命中即进）
 _GOV_GROUP = "E2"                        # 治理词：仅治理模式下需配 T123
 _SIGNAL_GROUP = "T123"
-# 治理模式触发词：监控关键词含这些词时才启用治理重大信号分级
+# 治理模式触发词：监控关键词含这些词时才启用 E1 安全与 E2+T123 治理分级
 GOVERNANCE_KEYWORDS = ("ai安全", "ai治理", "人工智能安全", "人工智能治理")
 
 
@@ -70,25 +71,30 @@ def should_include(title: str, summary: str, keywords: list[str], words: dict) -
     """决定一条流式内容是否进入管道。
 
     两种模式：
-    - 普通模式（关键词不含 AI安全/AI治理）：A/B/E1 + 关键词命中即进；治理词不触发
-    - 治理模式（关键词含 AI安全/AI治理）：
-      * E1 AI 安全命中即进（安全不设重大门）
+    - 普通模式（关键词不含 AI安全/AI治理）：A/B + 关键词命中即进；E1/E2 治理筛选不触发
+    - 治理模式（关键词含 AI安全/AI治理，专门优化）：
+      * A/B/E1 命中即进（E1 AI 安全不设重大门；用户长期挂 AI安全 关键词使其持续生效）
       * 治理内容（含命中「AI治理」关键词本身）必须与 T123 重大信号共现才进（重大才展示）
     """
     text = (title + " " + summary).lower()
-    # 1) A/B/E1 命中即进（两种模式都生效；E1 安全在治理模式下也直接进）
+    gov = governance_mode(keywords)
+    # 1) A/B 命中即进（两种模式都生效）
     for g in _HIT_GROUPS:
         if words.get(g) and text_hits_any(text, words[g]):
             return True
     # 2) 关键词命中
     kw_hit = any(kw and kw.lower() in text for kw in keywords)
     if kw_hit:
-        if governance_mode(keywords):
-            # 治理模式下关键词命中也要过重大信号门（「AI治理」太泛）
+        if gov:
+            # 治理模式下：E1 安全命中即进；否则需过重大信号门
+            if words.get("E1") and text_hits_any(text, words["E1"]):
+                return True
             return _signal_hit(text, words)
         return True
-    # 3) 治理模式：非关键词命中的治理内容也要过重大信号门
-    if governance_mode(keywords):
+    # 3) 治理模式：E1 命中即进；E2+T123 重大信号才进
+    if gov:
+        if words.get("E1") and text_hits_any(text, words["E1"]):
+            return True
         return _signal_hit(text, words)
     return False
 

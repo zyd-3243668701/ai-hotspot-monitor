@@ -28,10 +28,24 @@ def test_B_layer_concept() -> None:
     assert _inc("具身智能机器人进展")
 
 
-def test_E1_safety_hit_direct() -> None:
-    assert _inc("AI安全红队测试结果")          # E1 命中即进
-    assert _inc("超级对齐研究进展")
-    assert _inc("可扩展监督方法论")
+def test_E1_safety_hit_direct_in_gov_mode() -> None:
+    # E1 是治理模式的专门优化：治理关键词下命中即进
+    gov = ["AI安全"]
+    assert should_include("AI安全红队测试结果", "", gov, WORDS)
+    assert should_include("超级对齐研究进展", "", gov, WORDS)
+    assert should_include("可扩展监督方法论", "", gov, WORDS)
+    # 治理模式下 E1 命中不要求重大信号
+    assert should_include("模型越狱漏洞被公开利用", "", ["AI治理"], WORDS)
+
+
+def test_E1_not_triggered_in_normal_mode() -> None:
+    # 普通关键词（大模型）：E1 安全词不触发专门筛选（无 A/B 命中则不进）
+    norm = ["大模型"]
+    assert not should_include("AI安全红队测试结果", "", norm, WORDS)
+    assert not should_include("红队测试结果公布", "", norm, WORDS)
+    # 但命中 A/B 仍进入（B 层「模型」、A 层 OpenAI 都是默认词表）
+    assert should_include("模型越狱漏洞被公开利用", "", norm, WORDS)
+    assert should_include("OpenAI 发布越狱防御研究", "", norm, WORDS)
 
 
 def test_E2_governance_needs_signal() -> None:

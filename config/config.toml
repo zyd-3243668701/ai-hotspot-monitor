@@ -84,6 +84,9 @@ openrouter = true
 enabled = true          # 英文条目审核前批量翻译为中文（失败回退原文）
 batch_size = 10
 
+[audit_layer]
+enabled = true          # 按关键词 AI 生成专属审核层并注入审核（懒生成，缓存到 keywords 表）
+
 [htmlsites]
 limit_per_site = 40
 max_per_site = 8

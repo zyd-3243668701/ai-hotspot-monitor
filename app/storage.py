@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS keywords (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     word        TEXT UNIQUE NOT NULL,
     active      INTEGER DEFAULT 1,
+    audit_layer TEXT,
     created_at  TEXT
 );
 
@@ -87,9 +88,15 @@ class Storage:
         with self._lock:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.executescript(_SCHEMA)
-            # 兼容旧库：补充 source_meta 列
+            # 兼容旧库：补充缺失列
+            for col in ("source_meta TEXT", "audit_layer TEXT"):
+                try:
+                    self._conn.execute(f"ALTER TABLE items ADD COLUMN {col}")
+                    self._conn.commit()
+                except sqlite3.OperationalError:
+                    pass
             try:
-                self._conn.execute("ALTER TABLE items ADD COLUMN source_meta TEXT")
+                self._conn.execute("ALTER TABLE keywords ADD COLUMN audit_layer TEXT")
                 self._conn.commit()
             except sqlite3.OperationalError:
                 pass
@@ -182,6 +189,26 @@ class Storage:
         with self._lock:
             self._conn.execute("DELETE FROM keywords WHERE word=?", (word,))
             self._conn.commit()
+
+    def set_keyword_layer(self, word: str, layer: dict | None) -> None:
+        import json as _json
+
+        with self._lock:
+            self._conn.execute("UPDATE keywords SET audit_layer=? WHERE word=?",
+                               (_json.dumps(layer, ensure_ascii=False) if layer else None, word))
+            self._conn.commit()
+
+    def get_keyword_layer(self, word: str) -> dict | None:
+        import json as _json
+
+        with self._lock:
+            row = self._conn.execute("SELECT audit_layer FROM keywords WHERE word=?", (word,)).fetchone()
+        if not row or not row["audit_layer"]:
+            return None
+        try:
+            return _json.loads(row["audit_layer"])
+        except ValueError:
+            return None
 
     # ---------- runs ----------
     def start_run(self, run_id: str, keywords_n: int) -> None:

@@ -79,10 +79,24 @@ def list_keywords() -> dict:
 
 @app.post("/api/keywords")
 def add_keyword(body: KeywordIn) -> dict:
+    import json as _json
+
     word = body.word.strip()
     if not word:
         raise HTTPException(400, "empty keyword")
     storage.upsert_keywords([word])
+    # 同步生成关键词专属审核层（失败不阻塞添加）
+    try:
+        from app.audit_layer import generate_layer
+
+        layer = generate_layer(word, base_url=settings.ai_base_url(),
+                               api_key=settings.ai_api_key(),
+                               model=settings.ai_model(),
+                               timeout=int(settings.get("ai.request_timeout", 90) or 90))
+        storage.set_keyword_layer(word, layer)
+        logger.log(step="web.audit_layer.generated", word=word)
+    except Exception as exc:  # noqa: BLE001
+        logger.log(step="web.audit_layer.error", word=word, error=str(exc))
     logger.log(step="web.keyword.add", word=word)
     return {"ok": True, "word": word}
 

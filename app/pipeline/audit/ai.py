@@ -121,7 +121,7 @@ class AIAuditor(Auditor):
         self.few_shot = few_shot
         self.timeout = timeout
 
-    def audit(self, item: RawItem, content: str) -> AuditResult:
+    def audit(self, item: RawItem, content: str, layer: dict | None = None) -> AuditResult:
         api_key = self.settings.ai_api_key()
         if not api_key:
             raise RuntimeError("缺少 AI_API_KEY（请配置 config/.env 或环境变量）")
@@ -130,6 +130,14 @@ class AIAuditor(Auditor):
         examples = read_jsonl(FEW_SHOT_FILE) if self.few_shot else []
         payload = _ai_payload(item, content)
         messages = build_messages(payload, examples)
+        if layer:
+            # 关键词专属审核层：优先遵循（追加在 system prompt 之后）
+            messages[0] = {
+                **messages[0],
+                "content": messages[0]["content"]
+                + "\n\n本关键词专属审核层（优先遵循）：\n"
+                + json.dumps(layer, ensure_ascii=False),
+            }
         started = time.perf_counter()
         parsed, usage = chat(messages, base_url, api_key, model, timeout=self.timeout)
         scores = {k: int(parsed.get("scores", {}).get(k, 0)) for k in ("relevance", "novelty", "value", "timeliness", "credibility")}
