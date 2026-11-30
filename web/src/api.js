@@ -23,6 +23,7 @@ export const api = {
   deleteKeyword: (word) =>
     fetch("/api/keywords/" + encodeURIComponent(word), { method: "DELETE" }).then((r) => r.json()),
   runs: () => jget("/api/runs"),
+  sources: () => jget("/api/sources"),
   run: () => jpost("/api/run", {}),
   scan: () => jget("/api/scan"),
   setScan: (enabled) => jpost("/api/scan", { enabled }),

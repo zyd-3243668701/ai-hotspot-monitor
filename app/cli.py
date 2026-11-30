@@ -175,6 +175,70 @@ def cmd_audit_batch(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_export_eval(args: argparse.Namespace) -> int:
+    """导出人工标注样本 CSV（用于审核质量评估）。"""
+    import csv
+    import random
+    from pathlib import Path
+
+    from app.storage import Storage
+
+    st = Storage()
+    items = st.list_items(limit=args.limit or 100, order="recent")
+    if not items:
+        print("库里没有条目", file=sys.stderr)
+        st.close()
+        return 1
+    random.shuffle(items)
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with out.open("w", encoding="utf-8-sig", newline="") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(["item_id", "title", "source", "verdict", "weighted_total", "reason",
+                         "human_label", "human_note"])
+        for it in items:
+            writer.writerow([it["item_id"], it["title"], it["source"], it["verdict"],
+                             it["weighted_total"], (it.get("reason") or "")[:150], "", ""])
+    print(f"已导出 {len(items)} 条待标注样本 -> {out}")
+    print("标注方法：human_label 填 push/review/drop（你認為正确的人工判定），human_note 可写备注")
+    st.close()
+    return 0
+
+
+def cmd_eval_report(args: argparse.Namespace) -> int:
+    """读取人工标注 CSV，计算 AI 判定与人工判定的一致率/混淆矩阵。"""
+    import csv
+    from collections import Counter
+    from pathlib import Path
+
+    path = Path(args.csv)
+    if not path.exists():
+        print(f"文件不存在: {path}", file=sys.stderr)
+        return 1
+    rows = []
+    with path.open(encoding="utf-8-sig") as fh:
+        for row in csv.DictReader(fh):
+            label = (row.get("human_label") or "").strip().lower()
+            if label in ("push", "review", "drop"):
+                rows.append((row.get("verdict", ""), label))
+    if not rows:
+        print("没有已标注样本（human_label 需填 push/review/drop）", file=sys.stderr)
+        return 1
+    total = len(rows)
+    correct = sum(1 for ai, human in rows if ai == human)
+    matrix = Counter((ai, human) for ai, human in rows)
+    print("=" * 60)
+    print(f"样本数: {total}   一致率: {correct}/{total} = {correct / total:.1%}")
+    print("-" * 60)
+    print("混淆矩阵（行=AI，列=人工）:")
+    labels = ["push", "review", "drop"]
+    print(f"{'':<8}" + "".join(f"{lb:<10}" for lb in labels))
+    for ai in labels:
+        print(f"{ai:<8}" + "".join(f"{matrix.get((ai, lb), 0):<10}" for lb in labels))
+    print("=" * 60)
+    return 0
+
+
 def cmd_cleanup(args: argparse.Namespace) -> int:
     """清理指定轮次数据（演示/验证轮、旧数据），让列表回到真实结果。"""
     from app.logger import logger
@@ -352,6 +416,11 @@ def main(argv: list[str] | None = None) -> int:
     p_clean = sub.add_parser("cleanup", help="清理指定轮次数据")
     p_clean.add_argument("--run", default="", help="run_id（逗号分隔）")
     p_clean.add_argument("--keep", type=int, default=0, help="只保留最近 N 轮")
+    p_ee = sub.add_parser("export-eval", help="导出人工标注样本 CSV")
+    p_ee.add_argument("--out", default="data/eval-sample.csv")
+    p_ee.add_argument("--limit", type=int, default=100)
+    p_er = sub.add_parser("eval-report", help="读取标注 CSV 计算一致率与混淆矩阵")
+    p_er.add_argument("--csv", default="data/eval-sample.csv")
 
     args = parser.parse_args(argv)
     handlers: dict[str, Callable[[argparse.Namespace], int]] = {
@@ -362,6 +431,8 @@ def main(argv: list[str] | None = None) -> int:
         "why": cmd_why,
         "compare": cmd_compare,
         "cleanup": cmd_cleanup,
+        "export-eval": cmd_export_eval,
+        "eval-report": cmd_eval_report,
     }
     return handlers[args.command](args)
 

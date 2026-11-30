@@ -35,6 +35,8 @@ SYSTEM_PROMPT = """你是一名技术内容评审员，负责给 AI 领域热点
 - 明星代言、娱乐八卦、纯标题党：relevance、novelty、value 都给低分
 - 厂商通稿，有数字但没有产品信息：value 低
 - 有具体数字、可立即使用（开源/文档/API/教程/修复）：给高分
+- GitHub 仓库类条目：meta.created_at 是仓库创建时间——近 7 天创建 = 新项目（信号强）；
+  创建超过 1 年的老仓库只是日常更新，novelty 不因近期 push 给高分；meta.channel=new-project 表示新项目通道
 - meta 字段是热度指标（GitHub stars/forks、B站 play、掘金 view_count、HN points）：
   * GitHub stars 小于 10 的个人/玩具项目，即使描述诱人，credibility 给 ≤4，value 给低分
   * GitHub published_at/updated 只是仓库最近活跃时间，不是新闻发布时间，不要因此给 timeliness 高分
@@ -109,6 +111,8 @@ def _ai_payload(item: RawItem, content: str) -> dict:
             "num_comments": meta.get("num_comments"),
             "downloads": meta.get("downloads"),
             "likes": meta.get("likes"),
+            "created_at": meta.get("created_at"),
+            "channel": meta.get("channel"),
         },
     }
 

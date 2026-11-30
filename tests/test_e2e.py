@@ -20,7 +20,8 @@ class FakeSource:
         return [
             RawItem(keyword=keyword, source="github", title="DeepSeek 开源发布 V4 模型，推理速度提升 40%",
                     summary="官方仓库同步放出权重、推理文档与基准测试，可免费商用。",
-                    url=f"https://fake.test/{keyword}/v4", published_at="2026-11-26T10:00:00Z"),
+                    url=f"https://fake.test/{keyword}/v4", published_at="2026-11-26T10:00:00Z",
+                    source_meta={"stars": 500}),
             RawItem(keyword=keyword, source="娱乐头条", title="某顶流明星官宣代言 AI 手机",
                     summary="品牌方将推出联名款，粉丝期待值拉满。",
                     url=f"https://fake.test/{keyword}/star", published_at="2026-11-26T12:00:00Z"),

@@ -147,6 +147,13 @@ class RuleAuditor(Auditor):
         scores, details = {}, {}
         for name, fn in scorers.items():
             scores[name], details[name] = fn(payload)
+        # GitHub 低热度项目降权（规则版与 AI 版口径对齐：stars<10 玩具项目不吹高）
+        if item.source.lower() == "github":
+            stars = int((item.source_meta or {}).get("stars") or 0)
+            if stars < 10:
+                scores["relevance"] = min(scores["relevance"], 6)
+                scores["value"] = min(scores["value"], 5)
+                details["credibility"] += f"（低热度项目降权 stars={stars}）"
         from app.models import weighted_total, verdict_of
 
         total = weighted_total(scores, {"relevance": 0.30, "novelty": 0.25, "value": 0.25, "timeliness": 0.10, "credibility": 0.10})

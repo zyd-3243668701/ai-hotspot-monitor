@@ -31,9 +31,8 @@ function Icon({ name }) {
   const paths = {
     refresh: "M4 4v5h5M20 20v-5h-5M5.5 9a7 7 0 0 1 11.9-2M18.5 15a7 7 0 0 1-11.9 2",
     plus: "M12 5v14M5 12h14",
-    trash: "M4 7h16M10 11v6M14 11v6M6 7l1 12a1 1 0 0 0 1 .9h8a1 1 0 0 0 1-.9l1-12M9 7V4h6v3",
-    mail: "M4 6h16v12H4zM4 7l8 6 8-6",
     close: "M6 6l12 12M18 6L6 18",
+    mail: "M4 6h16v12H4zM4 7l8 6 8-6",
   };
   const d = paths[name] || paths.refresh;
   return (
@@ -56,16 +55,20 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("all");
+  const [sort, setSort] = useState("score");
+  const [filterSource, setFilterSource] = useState("");
+  const [sources, setSources] = useState([]);
   const [keywords, setKeywords] = useState([]);
   const [kwInput, setKwInput] = useState("");
-  const [scan, setScan] = useState({ enabled: true, interval_hours: 48 });
+  const [scan, setScan] = useState({ enabled: true, interval_hours: 168 });
   const [runs, setRuns] = useState({ runs: [], last: { running: false } });
   const [detail, setDetail] = useState(null);
 
   const loadItems = useCallback(async () => {
     try {
-      const params = { sort: "score", limit: 200 };
+      const params = { sort, limit: 200 };
       if (filter !== "all") params.verdict = filter;
+      if (filterSource) params.source = filterSource;
       const data = await api.items(params);
       setItems(data.items || []);
       setError("");
@@ -74,10 +77,14 @@ export default function App() {
     } finally {
       setLoading(false);
     }
-  }, [filter]);
+  }, [filter, sort, filterSource]);
 
   const loadAll = useCallback(async () => {
-    await Promise.allSettled([loadItems(), api.keywords().then((d) => setKeywords(d.keywords || []))]);
+    await Promise.allSettled([
+      loadItems(),
+      api.keywords().then((d) => setKeywords(d.keywords || [])),
+      api.sources().then((d) => setSources(d.sources || [])),
+    ]);
     try {
       const [r, s] = await Promise.all([api.runs(), api.scan()]);
       setRuns(r);
@@ -155,7 +162,7 @@ export default function App() {
   return (
     <div className="min-h-screen">
       <header className="border-b border-line bg-card">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-4 px-6 py-4">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-4 px-6 py-4">
           <div className="flex items-center gap-2">
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-white">
               <Icon name="mail" />
@@ -190,7 +197,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl space-y-6 px-6 py-6">
+      <main className="mx-auto max-w-6xl space-y-5 px-6 py-6">
         {error && (
           <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{error}</div>
         )}
@@ -221,7 +228,7 @@ export default function App() {
           </div>
           <p className="mt-2 text-xs text-muted">
             扫描周期：每 {scan.interval_hours} 小时
-            {running ? " ｜ 正在扫描中，请稍候…" : last ? " ｜ 最近一轮：push " + last.push + " / review " + last.review + " / drop " + last.drop : ""}
+            {running ? " ｜ 正在扫描中，请稍候…" : last ? " ｜ 最近一轮：push " + last.push + " / review " + last.review + " / drop " + last.drop + " / 复用 " + (last.reuse || 0) : ""}
           </p>
         </section>
 
@@ -237,6 +244,25 @@ export default function App() {
               {key !== "all" && counts[key] ? <span className="ml-1 text-xs opacity-70">{counts[key]}</span> : null}
             </button>
           ))}
+          <span className="mx-1 h-5 w-px bg-line" />
+          <button
+            onClick={() => setSort(sort === "score" ? "recent" : "score")}
+            className="rounded-lg border border-line bg-card px-3 py-1.5 text-sm text-muted hover:bg-slate-50"
+          >
+            {sort === "score" ? "按评分" : "按最新出现"}
+          </button>
+          {sources.length > 0 && (
+            <select
+              className="input py-1.5 text-sm"
+              value={filterSource}
+              onChange={(e) => setFilterSource(e.target.value)}
+            >
+              <option value="">全部来源</option>
+              {sources.map((s) => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
+          )}
         </section>
 
         {loading ? (
@@ -259,12 +285,17 @@ export default function App() {
                         {it.fetch_status === "summary_only" ? (
                           <span className="text-xs text-muted">摘要</span>
                         ) : null}
-                        {it.dedup_of ? <span className="text-xs text-muted">转载</span> : null}
+                        {it.reuse_count > 0 ? (
+                          <span className="text-xs text-muted">复用 {it.reuse_count} 次</span>
+                        ) : null}
                       </div>
                       <h3 className="mt-1 font-medium leading-snug">{it.title}</h3>
                       <p className="mt-1 line-clamp-2 text-sm text-muted">{it.reason}</p>
                     </div>
-                    <span className="shrink-0 text-xs text-muted">{fmtTime(it.published_at)}</span>
+                    <div className="shrink-0 text-right text-xs text-muted">
+                      <div>{fmtTime(it.published_at)}</div>
+                      <div>最后出现 {fmtTime(it.last_seen_at || it.created_at)}</div>
+                    </div>
                   </div>
                 </button>
               </li>
@@ -283,7 +314,8 @@ export default function App() {
                   </div>
                   <h2 className="mt-2 text-lg font-bold">{detail.title}</h2>
                   <p className="mt-1 text-xs text-muted">
-                    发布于 {fmtTime(detail.published_at)} ｜ 关键词 {detail.keyword} ｜ 审核 {detail.auditor}
+                    发布 {fmtTime(detail.published_at)} ｜ 最后出现 {fmtTime(detail.last_seen_at || detail.created_at)} ｜
+                    关键词 {detail.keyword} ｜ 审核 {detail.auditor}
                   </p>
                 </div>
                 <button className="btn btn-ghost shrink-0" onClick={() => setDetail(null)} aria-label="关闭">
@@ -297,6 +329,7 @@ export default function App() {
                 <div className="pt-1 text-sm">
                   加权总分 <span className="font-bold tabular-nums">{detail.weighted_total}</span> →{" "}
                   <span className="font-semibold">{detail.verdict === "push" ? "重要" : detail.verdict === "review" ? "待复核" : "已过滤"}</span>
+                  {detail.reuse_count > 0 ? <span className="ml-2 text-xs text-muted">（复用 {detail.reuse_count} 次）</span> : null}
                 </div>
               </div>
               <div className="mt-4 space-y-2 text-sm">

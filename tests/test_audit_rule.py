@@ -52,6 +52,26 @@ def test_rule_verdicts_match_drill() -> None:
         assert r.reason
 
 
+def test_rule_github_low_star_discount() -> None:
+    from app.models import RawItem
+    from app.pipeline.audit.rule import RuleAuditor
+
+    auditor = RuleAuditor(now=FIXED_NOW)
+    text = "开源发布，权重、训练、推理文档与 Agent 示例同步放出"
+    low = RawItem(keyword="大模型", source="github", title="acme/llm-toy",
+                  summary=text, url="u1", published_at="2026-11-20T10:00:00+08:00",
+                  source_meta={"stars": 8})
+    res = auditor.audit(low, text)
+    assert res.scores["relevance"] == 6  # 原 10 被降到 6
+    assert res.scores["value"] <= 5
+    # 高热度不受影响
+    hot = RawItem(keyword="大模型", source="github", title="acme/llm-real",
+                  summary=text, url="u2", published_at="2026-11-20T10:00:00+08:00",
+                  source_meta={"stars": 5000})
+    res2 = auditor.audit(hot, text)
+    assert res2.scores["relevance"] == 10
+
+
 def test_rule_audit_needs_no_api() -> None:
     auditor = RuleAuditor(now=FIXED_NOW)
     item = _load_sample()[0]

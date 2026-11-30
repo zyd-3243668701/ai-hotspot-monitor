@@ -72,6 +72,12 @@ def get_item(item_id: str) -> dict:
     return rec
 
 
+@app.get("/api/sources")
+def list_sources() -> dict:
+    rows = storage._conn.execute("SELECT DISTINCT source FROM items ORDER BY source").fetchall()
+    return {"sources": [r["source"] for r in rows]}
+
+
 @app.get("/api/keywords")
 def list_keywords() -> dict:
     return {"keywords": storage.list_keywords()}

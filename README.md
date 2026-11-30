@@ -18,7 +18,9 @@
 - **AI 安全 / 治理分级筛选**：监控「AI安全 / AI治理」类关键词时，启用专门筛选——AI 安全内容命中即进；治理内容必须命中重大信号（法规生效 / 监管动作 / 重大事件）才展示，自律共识类过滤
 - **英文内容自动翻译**：英文条目标题摘要审核前批量翻译为中文，提升受众价值判断与阅读体验
 - **Web 交互界面**：React + Tailwind，按评分降序、筛选、详情证据链、关键词管理、手动扫描、扫描开关
-- **定时更新**：APScheduler，默认 48 小时一轮，可配置；支持手动触发
+- **定时更新**：APScheduler，默认 1 周一轮（可配）；支持手动触发
+- **增量复用**：已审核过的 (url, keyword) 复用四维评分、只重算时效（不花 token），通知只发本轮新审核热点；两轮实测第二轮提速 43%
+- **GitHub 双通道判断**：近 7 天新项目（stars 通道，新项目优先）+ 最近活跃（updated 通道），summary 拼热度，AI 按 created_at 区分新项目与老仓库更新
 - **邮件通知**：重要热点（push 且 novelty/timeliness 达标）digest 邮件，默认 dry-run
 - **全链路可解释**：每条记录完整保存五维分、理由、来源、耗时、token 用量、进入原因；JSONL 事件日志可还原每一步成败
 
@@ -85,6 +87,8 @@ python -m venv .venv
 | `python -m app.cli why <item_id 或 url>` | 解释某条记录的判定依据（完整证据链） |
 | `python -m app.cli compare A B` | 对比两份审核结果（换 prompt/样例/引擎） |
 | `python -m app.cli cleanup --keep N` | 清理旧轮次数据，只保留最近 N 轮 |
+| `python -m app.cli export-eval` | 导出人工标注样本 CSV（质量评估用） |
+| `python -m app.cli eval-report` | 读取标注 CSV 计算一致率与混淆矩阵 |
 
 ---
 
@@ -100,7 +104,9 @@ python -m venv .venv
 | `[translate]` | 英文批量翻译开关 |
 | `[ai]` | 审核引擎（ai/rule）、few-shot、失败降级、并发数、超时 |
 | `[weights]` `[thresholds]` | 五维权重与三分类阈值、通知阈值 |
-| `[scan]` | 定时周期（默认 48h）、总开关 |
+| `[scan]` | 定时周期（默认 168h = 1 周）、总开关 |
+| `[reuse]` | 增量复用开关与最大复用天数（默认 7 天，超龄重新审核） |
+| `[retention]` | 轮次保留数（默认 3，每轮结束自动清理旧轮） |
 | `[notify]` | 邮件通知（默认 dry-run，SMTP 参数） |
 | `[keywords]` | 初始监控关键词 |
 
@@ -172,5 +178,5 @@ data/               运行时生成（app.db / items.jsonl / events-*.jsonl）
 - Google News RSS / ArXiv 在当前网络不可达（超时），默认关闭；网络恢复后改 `config.toml` 即可启用
 - APScheduler 4 在 PyPI 仍为 alpha，按方案回退 3.x 稳定版
 - 真实 SMTP 发送需自行配置（`notify.enabled=true` + `dry_run=false` + 授权码）
-- 单轮耗时取决于条目数与并发（默认 2 并发，可调 `ai.audit_workers`）
+- 单轮耗时取决于条目数与并发（默认 2 并发，可调 `ai.audit_workers`；增量复用后第二轮显著更快）
 - B站 412 风控偶发（已加重试）；掘金结果时效偏旧（按相关性排序，由 AI 时效分把关）

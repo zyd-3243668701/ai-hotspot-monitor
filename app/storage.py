@@ -40,6 +40,8 @@ CREATE TABLE IF NOT EXISTS items (
     completion_tokens INTEGER DEFAULT 0,
     audit_ms        INTEGER DEFAULT 0,
     source_meta     TEXT,
+    last_seen_at    TEXT,
+    reuse_count     INTEGER DEFAULT 0,
     created_at      TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_items_verdict ON items(verdict);
@@ -66,6 +68,7 @@ CREATE TABLE IF NOT EXISTS runs (
     review_n    INTEGER DEFAULT 0,
     drop_n      INTEGER DEFAULT 0,
     notify_n    INTEGER DEFAULT 0,
+    reuse_n     INTEGER DEFAULT 0,
     error       TEXT
 );
 
@@ -89,7 +92,8 @@ class Storage:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.executescript(_SCHEMA)
             # 兼容旧库：补充缺失列
-            for col in ("source_meta TEXT", "audit_layer TEXT"):
+            for col in ("source_meta TEXT", "audit_layer TEXT",
+                        "last_seen_at TEXT", "reuse_count INTEGER DEFAULT 0"):
                 try:
                     self._conn.execute(f"ALTER TABLE items ADD COLUMN {col}")
                     self._conn.commit()
@@ -97,6 +101,11 @@ class Storage:
                     pass
             try:
                 self._conn.execute("ALTER TABLE keywords ADD COLUMN audit_layer TEXT")
+                self._conn.commit()
+            except sqlite3.OperationalError:
+                pass
+            try:
+                self._conn.execute("ALTER TABLE runs ADD COLUMN reuse_n INTEGER DEFAULT 0")
                 self._conn.commit()
             except sqlite3.OperationalError:
                 pass
@@ -111,8 +120,9 @@ class Storage:
                     item_id, run_id, keyword, source, title, summary, content, url,
                     published_at, fetched_at, fetch_status, dedup_of, scores,
                     weighted_total, verdict, reason, auditor, model,
-                    prompt_tokens, completion_tokens, audit_ms, source_meta, created_at
-                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    prompt_tokens, completion_tokens, audit_ms, source_meta,
+                    last_seen_at, reuse_count, created_at
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?)""",
                 (
                     row["item_id"], row["run_id"], row["keyword"], row["source"], row["title"],
                     row["summary"], row["content"], row["url"], row["published_at"], row["fetched_at"],
@@ -120,13 +130,55 @@ class Storage:
                     row["weighted_total"], row["verdict"], row["reason"], row["auditor"], row["model"],
                     row["prompt_tokens"], row["completion_tokens"], row["audit_ms"],
                     json.dumps(row.get("source_meta") or {}, ensure_ascii=False),
-                    row["created_at"],
+                    row["created_at"], row["created_at"],
                 ),
             )
             self._conn.commit()
         with self.jsonl_path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")
         return row["item_id"]
+
+    def get_reuse_index(self) -> dict[tuple[str, str], dict]:
+        """复用索引：{(url, keyword): row}，只含复用所需字段。"""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT item_id, url, keyword, scores, weighted_total, verdict, created_at, auditor FROM items"
+            ).fetchall()
+        out: dict[tuple[str, str], dict] = {}
+        for row in rows:
+            d = dict(row)
+            d["scores"] = json.loads(d.get("scores") or "{}")
+            out[(d["url"], d["keyword"])] = d
+        return out
+
+    def update_reused_item(self, item_id: str, run_id: str, last_seen_at: str,
+                           scores: dict, weighted_total: float, verdict: str,
+                           reason: str | None = None) -> None:
+        """增量复用：只更新既有行（run 归属/最后出现/重算后的分数），不新增记录。"""
+        with self._lock:
+            self._conn.execute(
+                """UPDATE items SET run_id=?, last_seen_at=?, scores=?, weighted_total=?,
+                   verdict=?, reason=COALESCE(?, reason),
+                   reuse_count=COALESCE(reuse_count, 0) + 1
+                   WHERE item_id=?""",
+                (run_id, last_seen_at, json.dumps(scores, ensure_ascii=False),
+                 weighted_total, verdict, reason, item_id),
+            )
+            self._conn.commit()
+
+    def prune_runs(self, keep: int) -> list[str]:
+        """只保留最近 keep 轮（按条目最新出现时间），返回被清理的 run_id 列表。"""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT run_id, MAX(COALESCE(last_seen_at, created_at)) mx FROM items GROUP BY run_id ORDER BY mx DESC"
+            ).fetchall()
+        old_ids = [r["run_id"] for r in rows[int(keep):]]
+        for rid in old_ids:
+            with self._lock:
+                self._conn.execute("DELETE FROM items WHERE run_id=?", (rid,))
+                self._conn.execute("DELETE FROM runs WHERE run_id=?", (rid,))
+                self._conn.commit()
+        return old_ids
 
     def get_item(self, ident: str) -> dict | None:
         with self._lock:
@@ -156,7 +208,11 @@ class Storage:
         if source:
             sql += " AND source=?"
             params.append(source)
-        sql += " ORDER BY " + ("weighted_total DESC" if order == "score" else "created_at DESC") + " LIMIT ?"
+        if order == "recent":
+            sql += " ORDER BY COALESCE(last_seen_at, created_at) DESC"
+        else:
+            sql += " ORDER BY weighted_total DESC, COALESCE(last_seen_at, created_at) DESC"
+        sql += " LIMIT ?"
         params.append(limit)
         with self._lock:
             rows = self._conn.execute(sql, params).fetchall()
@@ -222,13 +278,14 @@ class Storage:
             self._conn.commit()
 
     def finish_run(self, run_id: str, status: str, fetched_n: int = 0, push_n: int = 0,
-                   review_n: int = 0, drop_n: int = 0, notify_n: int = 0, error: str | None = None) -> None:
+                   review_n: int = 0, drop_n: int = 0, notify_n: int = 0,
+                   reuse_n: int = 0, error: str | None = None) -> None:
         from app.models import now_iso
 
         with self._lock:
             self._conn.execute(
-                "UPDATE runs SET finished_at=?, status=?, fetched_n=?, push_n=?, review_n=?, drop_n=?, notify_n=?, error=? WHERE run_id=?",
-                (now_iso(), status, fetched_n, push_n, review_n, drop_n, notify_n, error, run_id),
+                "UPDATE runs SET finished_at=?, status=?, fetched_n=?, push_n=?, review_n=?, drop_n=?, notify_n=?, reuse_n=?, error=? WHERE run_id=?",
+                (now_iso(), status, fetched_n, push_n, review_n, drop_n, notify_n, reuse_n, error, run_id),
             )
             self._conn.commit()
 
